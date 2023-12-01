@@ -8,7 +8,13 @@ block()
       set(CMAKE_FIND_LIBRARY_SUFFIXES .a ${CMAKE_FIND_LIBRARY_SUFFIXES})
     endif()
   endif()
-  find_library(Marisa_LIBRARY NAMES marisa libmarisa)
+  find_library(Marisa_LIBRARY
+               NAMES marisa libmarisa
+               HINTS ${PROJECT_SOURCE_DIR}
+               PATH_SUFFIXES "lib"
+               REQUIRED
+               NO_DEFAULT_PATH
+              )
 endblock()
 
 find_package_handle_standard_args(Marisa
