@@ -10,6 +10,10 @@
 #include <rime/dict/cache_db.h>
 #include <rime/dict/db.h>
 
+namespace leveldb {
+class Env;
+}  // namespace leveldb
+
 namespace rime {
 
 struct LevelDbCursor;
@@ -67,6 +71,12 @@ class RIME_DLL LevelDb : public Db, public Recoverable, public Transactional {
   bool BeginTransaction() override;
   bool AbortTransaction() override;
   bool CommitTransaction() override;
+
+  // Sets a custom LevelDB Env for subsequent LevelDb operations.
+  // Passing nullptr restores leveldb::Env::Default().
+  // The caller must ensure `env` outlives any open LevelDb instances.
+  static void SetEnv(leveldb::Env* env);
+  static leveldb::Env* GetEnv();
 
  private:
   void Initialize();
