@@ -15,12 +15,23 @@
 #include <rime/dict/user_db.h>
 #include <rime/service.h>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 
 namespace rime {
 
 static const char* kMetaCharacter = "\x01";
+static std::atomic<leveldb::Env*> g_leveldb_env{nullptr};
+
+void LevelDb::SetEnv(leveldb::Env* env) {
+  g_leveldb_env.store(env, std::memory_order_release);
+}
+
+leveldb::Env* LevelDb::GetEnv() {
+  leveldb::Env* env = g_leveldb_env.load(std::memory_order_acquire);
+  return env ? env : leveldb::Env::Default();
+}
 
 static leveldb::Cache* SharedBlockCache() {
   // CacheDb serves most reads of user dbs from memory, so LevelDB mostly
@@ -72,6 +83,7 @@ struct LevelDbWrapper {
 
   leveldb::Status Open(const path& file_path, bool readonly) {
     leveldb::Options options;
+    options.env = LevelDb::GetEnv();
     options.create_if_missing = !readonly;
     options.block_cache = SharedBlockCache();
     // user dict writes are small and frequent; a 4MB default memtable is
@@ -258,9 +270,9 @@ bool LevelDb::Recover() {
   // RepairDB() does not acquire the database lock itself; hold it so that
   // no other process can open, modify or repair the db while files are
   // being rewritten or archived.
+  leveldb::Env* env = LevelDb::GetEnv();
   leveldb::FileLock* lock = nullptr;
-  auto lock_status =
-      leveldb::Env::Default()->LockFile((file_path() / "LOCK").string(), &lock);
+  auto lock_status = env->LockFile((file_path() / "LOCK").string(), &lock);
   if (!lock_status.ok()) {
     LOG(WARNING) << "cannot lock db '" << name()
                  << "' for repair: " << lock_status.ToString()
@@ -268,9 +280,10 @@ bool LevelDb::Recover() {
     return false;
   }
   leveldb::Options options;
+  options.env = env;
   options.block_cache = SharedBlockCache();
   auto status = leveldb::RepairDB(file_path().string(), options);
-  leveldb::Env::Default()->UnlockFile(lock);
+  env->UnlockFile(lock);
   if (status.ok()) {
     LOG(INFO) << "repair finished.";
     return true;
@@ -284,7 +297,9 @@ bool LevelDb::Remove() {
     LOG(ERROR) << "attempt to remove opened db '" << name() << "'.";
     return false;
   }
-  auto status = leveldb::DestroyDB(file_path().string(), leveldb::Options());
+  leveldb::Options options;
+  options.env = LevelDb::GetEnv();
+  auto status = leveldb::DestroyDB(file_path().string(), options);
   if (!status.ok()) {
     LOG(ERROR) << "Error removing db '" << name() << "': " << status.ToString();
     return false;
